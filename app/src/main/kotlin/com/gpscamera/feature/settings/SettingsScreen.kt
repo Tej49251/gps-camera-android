@@ -34,6 +34,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import com.gpscamera.R
 import com.gpscamera.core.common.PhotoQuality
@@ -47,6 +48,7 @@ import com.gpscamera.design.components.SettingsSwitchRow
 import com.gpscamera.design.components.WatermarkPreviewOverlay
 import com.gpscamera.design.theme.GpsCameraColors
 import com.gpscamera.design.theme.GpsCameraDimens
+import com.gpscamera.design.theme.GpsCameraTheme
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -367,4 +369,33 @@ private fun WatermarkStylePreviewCard(uiState: SettingsUiState) {
 private fun SectionDivider() {
     Spacer(modifier = Modifier.height(6.dp))
     HorizontalDivider(color = GpsCameraColors.BorderSubtle, thickness = 1.dp)
+}
+
+@Preview(showBackground = true, backgroundColor = 0xFF090A0D, widthDp = 360, heightDp = 780)
+@Composable
+private fun SettingsScreenPreview() {
+    GpsCameraTheme {
+        SettingsScreen(
+            uiState = SettingsUiState(),
+            transientMessage = null,
+            onConsumeTransientMessage = {},
+            onNavigateBack = {},
+            onSelectPhotoQuality = {},
+            onToggleSaveOriginal = {},
+            onToggleWatermarkEnabled = {},
+            onToggleWatermarkLocation = {},
+            onToggleWatermarkCoordinates = {},
+            onToggleWatermarkDateTime = {},
+            onToggleWatermarkAccuracy = {},
+            onToggleWatermarkAltitude = {},
+            onSelectWatermarkPosition = {},
+            onSelectWatermarkTextSize = {},
+            onToggleAllowCaptureWithoutGps = {},
+            onToggleHighAccuracyGps = {},
+            onToggleEmbedGpsExif = {},
+            onToggleStripMetadataOnShare = {},
+            onClearTemporaryCache = {},
+            onResetSettings = {}
+        )
+    }
 }

@@ -58,6 +58,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -91,6 +92,7 @@ import com.gpscamera.design.components.WatermarkPreviewOverlay
 import com.gpscamera.design.components.ZoomPresetPill
 import com.gpscamera.design.theme.GpsCameraColors
 import com.gpscamera.design.theme.GpsCameraDimens
+import com.gpscamera.design.theme.GpsCameraTheme
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.StateFlow
 import kotlin.math.roundToInt
@@ -796,4 +798,96 @@ private fun openLocationSettings(context: Context) {
         addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
     }
     context.startActivity(intent)
+}
+
+@Preview(showBackground = true, backgroundColor = 0xFF090A0D, widthDp = 360, heightDp = 780)
+@Composable
+private fun CameraScreenPreview() {
+    GpsCameraTheme {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(GpsCameraColors.Background)
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(GpsCameraColors.Surface)
+            )
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(horizontal = GpsCameraDimens.SpaceLg, vertical = GpsCameraDimens.SpaceLg),
+                verticalArrangement = Arrangement.SpaceBetween
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    GpsStatusPill(
+                        quality = GpsSignalQuality.Excellent,
+                        accuracyMeters = 4
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(GpsCameraDimens.SpaceSm)) {
+                        TranslucentIconButton(
+                            iconRes = R.drawable.ic_flash_auto,
+                            contentDescription = "Flash: Auto",
+                            onClick = {}
+                        )
+                        TranslucentIconButton(
+                            iconRes = R.drawable.ic_settings,
+                            contentDescription = "Open settings",
+                            onClick = {}
+                        )
+                    }
+                }
+
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(GpsCameraDimens.SpaceMd)
+                ) {
+                    WatermarkPreviewOverlay(
+                        config = WatermarkConfig(showAltitude = true),
+                        locationLabel = null,
+                        coordinatesText = "20.0110° N, 73.7900° E",
+                        dateTimeText = "01 DEC 2026 | 12:19 PM",
+                        accuracyText = "Accuracy ±4 m",
+                        altitudeText = "Alt 584 m"
+                    )
+                    Column(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(GpsCameraDimens.SpaceLg)
+                    ) {
+                        ZoomPresetPill(
+                            presets = listOf(0.6f, 1.0f, 2.0f),
+                            selectedZoom = 1.0f,
+                            onSelectZoom = {}
+                        )
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = GpsCameraDimens.SpaceSm),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            LatestPhotoThumbnail(
+                                thumbnail = null,
+                                hasPhotoUri = false,
+                                onClick = {},
+                                onLongClick = {}
+                            )
+                            ShutterButton(onClick = {}, enabled = true)
+                            TranslucentIconButton(
+                                iconRes = R.drawable.ic_cameraswitch,
+                                contentDescription = "Switch camera",
+                                onClick = {}
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
 }
