@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="Theme.GPSCamera" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@color/window_dark_bg</item>
+    </style>
+    <color name="window_dark_bg">#090A0D</color>
+</resources>
