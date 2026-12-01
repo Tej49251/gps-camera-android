@@ -78,10 +78,12 @@ import com.gpscamera.core.common.GpsSignalQuality
 import com.gpscamera.core.common.PhotoQuality
 import com.gpscamera.core.common.WatermarkConfig
 import com.gpscamera.core.common.WatermarkPosition
+import com.gpscamera.core.location.LocationData
 import com.gpscamera.core.location.LocationEngine
 import com.gpscamera.core.location.LocationEngineState
-import com.gpscamera.core.location.LocationEvaluator
 import com.gpscamera.core.location.LocationPermissionLevel
+import com.gpscamera.core.location.ResolvedAddress
+import com.gpscamera.core.location.ValidatedLocationSnapshot
 import com.gpscamera.core.storage.PhotoStorage
 import com.gpscamera.core.watermark.WatermarkFormatter
 import com.gpscamera.design.components.GpsStatusPill
@@ -103,6 +105,7 @@ fun CameraScreen(
     photoQuality: PhotoQuality,
     watermarkConfig: WatermarkConfig,
     preferHighAccuracyGps: Boolean,
+    enableAddressLookup: Boolean,
     allowCaptureWithoutGps: Boolean,
     cameraEngine: CameraEngine,
     locationEngine: LocationEngine,
@@ -140,7 +143,7 @@ fun CameraScreen(
         hasRequestedLocation = true
         hasCameraPermission = results[Manifest.permission.CAMERA] ?: hasCameraPermission(context)
         if (lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) {
-            locationEngine.start(context, preferHighAccuracyGps)
+            locationEngine.start(context, preferHighAccuracyGps, enableAddressLookup)
         }
     }
 
@@ -149,17 +152,17 @@ fun CameraScreen(
     ) {
         hasRequestedLocation = true
         if (lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) {
-            locationEngine.start(context, preferHighAccuracyGps)
+            locationEngine.start(context, preferHighAccuracyGps, enableAddressLookup)
         }
     }
 
     // Lifecycle-aware permission check and foreground-only LocationEngine management.
-    DisposableEffect(lifecycleOwner, preferHighAccuracyGps) {
+    DisposableEffect(lifecycleOwner, preferHighAccuracyGps, enableAddressLookup) {
         val observer = LifecycleEventObserver { _, event ->
             when (event) {
                 Lifecycle.Event.ON_START -> {
                     hasCameraPermission = hasCameraPermission(context)
-                    locationEngine.start(context, preferHighAccuracyGps)
+                    locationEngine.start(context, preferHighAccuracyGps, enableAddressLookup)
                 }
                 Lifecycle.Event.ON_RESUME -> {
                     hasCameraPermission = hasCameraPermission(context)
@@ -172,7 +175,7 @@ fun CameraScreen(
         }
         lifecycleOwner.lifecycle.addObserver(observer)
         if (lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) {
-            locationEngine.start(context, preferHighAccuracyGps)
+            locationEngine.start(context, preferHighAccuracyGps, enableAddressLookup)
         }
         onDispose {
             lifecycleOwner.lifecycle.removeObserver(observer)
@@ -310,15 +313,24 @@ fun CameraScreen(
                 onOpenSettings = onOpenSettings
             )
 
+            // Safe middle viewport container for all 4 watermark corner positions.
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
+                    .padding(vertical = GpsCameraDimens.SpaceSm)
+            ) {
+                CameraWatermarkSection(
+                    locationStateFlow = locationEngine.state,
+                    watermarkConfig = watermarkConfig,
+                    modifier = Modifier.fillMaxSize()
+                )
+            }
+
             Column(
                 modifier = Modifier.fillMaxWidth(),
                 verticalArrangement = Arrangement.spacedBy(GpsCameraDimens.SpaceMd)
             ) {
-                CameraWatermarkSection(
-                    locationStateFlow = locationEngine.state,
-                    watermarkConfig = watermarkConfig
-                )
-
                 CameraBottomDock(
                     hardwareStateFlow = cameraEngine.hardwareState,
                     uiState = uiState,
@@ -458,35 +470,34 @@ private fun CameraTopOverlay(
 @Composable
 private fun CameraWatermarkSection(
     locationStateFlow: StateFlow<LocationEngineState>,
-    watermarkConfig: WatermarkConfig
+    watermarkConfig: WatermarkConfig,
+    modifier: Modifier = Modifier
 ) {
     if (!watermarkConfig.enabled) return
     val locationState by locationStateFlow.collectAsStateWithLifecycle()
     val freshFix = locationState.freshFix
     val previewEpochMs = remember { System.currentTimeMillis() }
-    val formattedDateTime = remember(freshFix?.timestampMillis) {
-        WatermarkFormatter.formatDisplayDateTime(freshFix?.timestampMillis ?: previewEpochMs)
+    val snapshot = remember(freshFix, locationState.currentAddress, previewEpochMs) {
+        ValidatedLocationSnapshot(
+            location = freshFix,
+            address = if (freshFix != null) locationState.currentAddress else null,
+            captureTimeMillis = freshFix?.timestampMillis ?: previewEpochMs
+        )
+    }
+    val content = remember(watermarkConfig, snapshot) {
+        WatermarkFormatter.buildContent(watermarkConfig, snapshot)
     }
 
-    Box(modifier = Modifier.fillMaxWidth()) {
-        val alignment = if (watermarkConfig.position == WatermarkPosition.BottomRight) {
-            Alignment.BottomEnd
-        } else {
-            Alignment.BottomStart
+    Box(modifier = modifier) {
+        val alignment = when (watermarkConfig.position) {
+            WatermarkPosition.TopLeft -> Alignment.TopStart
+            WatermarkPosition.TopRight -> Alignment.TopEnd
+            WatermarkPosition.BottomLeft -> Alignment.BottomStart
+            WatermarkPosition.BottomRight -> Alignment.BottomEnd
         }
         WatermarkPreviewOverlay(
             config = watermarkConfig,
-            locationLabel = null,
-            coordinatesText = freshFix?.let {
-                LocationEvaluator.formatCoordinates(it.latitude, it.longitude)
-            },
-            dateTimeText = formattedDateTime,
-            accuracyText = freshFix?.horizontalAccuracyMeters?.let {
-                LocationEvaluator.formatAccuracy(it)
-            },
-            altitudeText = freshFix?.altitudeMeters?.let {
-                LocationEvaluator.formatAltitude(it)
-            },
+            content = content,
             modifier = Modifier.align(alignment)
         )
     }
@@ -578,6 +589,9 @@ private fun GpsWarningBadge(
         GpsSignalQuality.Stale ->
             if (allowCaptureWithoutGps) "Stale GPS discarded — waiting for fresh fix"
             else "Stale GPS — waiting for fresh fix before capture"
+        GpsSignalQuality.Timeout ->
+            if (allowCaptureWithoutGps) "GPS timed out — retrying in foreground"
+            else "GPS timed out — waiting for fresh fix"
         else ->
             if (allowCaptureWithoutGps) "Searching GPS — photos save without coordinates until locked"
             else "Searching GPS — shutter waits for fresh fix"
@@ -803,6 +817,31 @@ private fun openLocationSettings(context: Context) {
 @Preview(showBackground = true, backgroundColor = 0xFF090A0D, widthDp = 360, heightDp = 780)
 @Composable
 private fun CameraScreenPreview() {
+    val previewConfig = WatermarkConfig(showAltitude = true)
+    val previewSnapshot = ValidatedLocationSnapshot(
+        location = LocationData(
+            latitude = 20.0110,
+            longitude = 73.7900,
+            horizontalAccuracyMeters = 4.0f,
+            altitudeMeters = 584.0,
+            verticalAccuracyMeters = null,
+            bearingDegrees = 45.0f,
+            speedMetersPerSecond = null,
+            timestampMillis = 1_796_021_340_000L,
+            elapsedRealtimeNanos = 0L,
+            provider = "gps"
+        ),
+        address = ResolvedAddress(
+            city = "Nashik",
+            region = "Maharashtra",
+            country = "India",
+            displayHeading = "Nashik, Maharashtra",
+            travelTitle = "Nashik, India"
+        ),
+        captureTimeMillis = 1_796_021_340_000L
+    )
+    val previewContent = WatermarkFormatter.buildContent(previewConfig, previewSnapshot)
+
     GpsCameraTheme {
         Box(
             modifier = Modifier
@@ -848,12 +887,8 @@ private fun CameraScreenPreview() {
                     verticalArrangement = Arrangement.spacedBy(GpsCameraDimens.SpaceMd)
                 ) {
                     WatermarkPreviewOverlay(
-                        config = WatermarkConfig(showAltitude = true),
-                        locationLabel = null,
-                        coordinatesText = "20.0110° N, 73.7900° E",
-                        dateTimeText = "01 DEC 2026 | 12:19 PM",
-                        accuracyText = "Accuracy ±4 m",
-                        altitudeText = "Alt 584 m"
+                        config = previewConfig,
+                        content = previewContent
                     )
                     Column(
                         modifier = Modifier.fillMaxWidth(),

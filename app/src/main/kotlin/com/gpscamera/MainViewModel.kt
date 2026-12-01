@@ -13,10 +13,12 @@ import com.gpscamera.core.camera.CameraMath
 import com.gpscamera.core.camera.CaptureOutcome
 import com.gpscamera.core.common.AppDestination
 import com.gpscamera.core.common.PhotoQuality
+import com.gpscamera.core.common.WatermarkFontFamily
 import com.gpscamera.core.common.WatermarkPosition
-import com.gpscamera.core.common.WatermarkTextSize
-import com.gpscamera.core.location.LocationData
+import com.gpscamera.core.common.WatermarkStyle
 import com.gpscamera.core.location.LocationEngine
+import com.gpscamera.core.location.LocationPermissionLevel
+import com.gpscamera.core.location.ValidatedLocationSnapshot
 import com.gpscamera.core.metadata.ExifMetadataManager
 import com.gpscamera.core.storage.PhotoStorage
 import com.gpscamera.core.storage.StorageSaveResult
@@ -113,15 +115,18 @@ class MainViewModel(
     fun capturePhoto(context: Context) {
         if (_uiState.value.camera.isCapturing) return
         val appContext = context.applicationContext
-        val freshFix = locationEngine.state.value.freshFix
         val currentSettings = _uiState.value.settings
-        if (freshFix == null && !currentSettings.allowCaptureWithoutGps) {
-            _uiState.update {
-                it.copy(
-                    transientMessage = "Waiting for fresh GPS fix (or allow capture without GPS in Settings)"
-                )
+        val locState = locationEngine.state.value
+
+        if (!currentSettings.allowCaptureWithoutGps && locState.freshFix == null) {
+            if (locState.permissionLevel == LocationPermissionLevel.None || !locState.isLocationEnabled) {
+                _uiState.update {
+                    it.copy(
+                        transientMessage = "GPS unavailable — enable location or allow capture without GPS in Settings"
+                    )
+                }
+                return
             }
-            return
         }
 
         if (PhotoStorage.needsLegacyWritePermission(appContext)) {
@@ -148,21 +153,44 @@ class MainViewModel(
                         )
                     }
 
+                    val snapshot = locationEngine.captureValidatedSnapshot(
+                        context = appContext,
+                        captureTimeMillis = captureTimeMillis,
+                        enableAddressLookup = currentSettings.enableAddressLookup
+                    )
+
+                    if (!currentSettings.allowCaptureWithoutGps && snapshot.location == null) {
+                        withContext(Dispatchers.IO) { runCatching { outcome.file.delete() } }
+                        _uiState.update {
+                            it.copy(
+                                transientMessage = if (snapshot.timedOut) {
+                                    "GPS fix timed out — enable capture without GPS in Settings"
+                                } else {
+                                    "Waiting for fresh GPS fix"
+                                }
+                            )
+                        }
+                        return@launch
+                    }
+
                     val saveResult = processAndSavePhoto(
                         appContext = appContext,
                         rawFile = outcome.file,
-                        captureTimeMillis = captureTimeMillis,
-                        location = freshFix,
+                        snapshot = snapshot,
                         settings = currentSettings
                     )
 
                     when (saveResult) {
                         is StorageSaveResult.Success -> {
                             val gpsNote = when {
-                                freshFix == null -> "Saved without GPS fix"
-                                !currentSettings.embedGpsExif -> "Saved (EXIF GPS embedding off)"
+                                snapshot.location == null && snapshot.timedOut ->
+                                    "Saved without GPS (fix timed out)"
+                                snapshot.location == null ->
+                                    "Saved without GPS fix"
+                                !currentSettings.embedGpsExif ->
+                                    "Saved (EXIF GPS embedding off)"
                                 else -> {
-                                    val accSuffix = freshFix.horizontalAccuracyMeters?.let {
+                                    val accSuffix = snapshot.location.horizontalAccuracyMeters?.let {
                                         " (±${it.roundToInt()} m)"
                                     }.orEmpty()
                                     "Saved with GPS$accSuffix"
@@ -208,12 +236,12 @@ class MainViewModel(
     private suspend fun processAndSavePhoto(
         appContext: Context,
         rawFile: File,
-        captureTimeMillis: Long,
-        location: LocationData?,
+        snapshot: ValidatedLocationSnapshot,
         settings: SettingsUiState
     ): StorageSaveResult = withContext(Dispatchers.IO) {
         var watermarkedFile: File? = null
-        val exifLocation = if (settings.embedGpsExif) location else null
+        val exifLocation = if (settings.embedGpsExif) snapshot.location else null
+        val captureTimeMillis = snapshot.captureTimeMillis
         try {
             ExifMetadataManager.writeCaptureMetadata(
                 jpegFile = rawFile,
@@ -221,13 +249,12 @@ class MainViewModel(
                 location = exifLocation
             )
 
-            val watermarkLines = WatermarkFormatter.buildLines(
+            val watermarkContent = WatermarkFormatter.buildContent(
                 config = settings.watermark,
-                captureTimeMillis = captureTimeMillis,
-                location = location
+                snapshot = snapshot
             )
 
-            if (watermarkLines.isEmpty()) {
+            if (!settings.watermark.enabled || watermarkContent.isEmpty) {
                 return@withContext PhotoStorage.saveJpegToMediaStore(
                     context = appContext,
                     sourceJpegFile = rawFile,
@@ -250,11 +277,11 @@ class MainViewModel(
             val jpegQuality = CameraMath.mapPhotoQuality(settings.photoQuality).jpegQuality
             val rendered = watermarkMutex.withLock {
                 WatermarkRenderer.renderToFile(
+                    context = appContext,
                     sourceJpegFile = rawFile,
                     destJpegFile = wmFile,
-                    lines = watermarkLines,
-                    position = settings.watermark.position,
-                    textScale = settings.watermark.textSize.scale,
+                    content = watermarkContent,
+                    config = settings.watermark,
                     jpegQuality = jpegQuality
                 )
             }
@@ -423,6 +450,32 @@ class MainViewModel(
         updateSettings { it.copy(watermark = it.watermark.copy(enabled = enabled)) }
     }
 
+    fun selectWatermarkStyle(style: WatermarkStyle) {
+        updateSettings { it.copy(watermark = it.watermark.copy(style = style)) }
+    }
+
+    fun selectWatermarkFont(fontFamily: WatermarkFontFamily) {
+        updateSettings { it.copy(watermark = it.watermark.copy(fontFamily = fontFamily)) }
+    }
+
+    fun setWatermarkHeadingScale(scale: Float) {
+        val clamped = scale.coerceIn(0.85f, 1.65f)
+        updateSettings { it.copy(watermark = it.watermark.copy(headingScale = clamped)) }
+    }
+
+    fun selectWatermarkPosition(position: WatermarkPosition) {
+        updateSettings { it.copy(watermark = it.watermark.copy(position = position)) }
+    }
+
+    fun setWatermarkBackgroundOpacity(opacity: Float) {
+        val clamped = opacity.coerceIn(0f, 0.90f)
+        updateSettings { it.copy(watermark = it.watermark.copy(backgroundOpacity = clamped)) }
+    }
+
+    fun setWatermarkTextShadowEnabled(enabled: Boolean) {
+        updateSettings { it.copy(watermark = it.watermark.copy(textShadowEnabled = enabled)) }
+    }
+
     fun setWatermarkLocationVisible(visible: Boolean) {
         updateSettings { it.copy(watermark = it.watermark.copy(showLocationLabel = visible)) }
     }
@@ -443,12 +496,8 @@ class MainViewModel(
         updateSettings { it.copy(watermark = it.watermark.copy(showAltitude = visible)) }
     }
 
-    fun selectWatermarkPosition(position: WatermarkPosition) {
-        updateSettings { it.copy(watermark = it.watermark.copy(position = position)) }
-    }
-
-    fun selectWatermarkTextSize(textSize: WatermarkTextSize) {
-        updateSettings { it.copy(watermark = it.watermark.copy(textSize = textSize)) }
+    fun setWatermarkCompassVisible(visible: Boolean) {
+        updateSettings { it.copy(watermark = it.watermark.copy(showCompassDirection = visible)) }
     }
 
     fun setAllowCaptureWithoutGps(allowed: Boolean) {
@@ -457,6 +506,10 @@ class MainViewModel(
 
     fun setPreferHighAccuracyGps(preferred: Boolean) {
         updateSettings { it.copy(preferHighAccuracyGps = preferred) }
+    }
+
+    fun setEnableAddressLookup(enabled: Boolean) {
+        updateSettings { it.copy(enableAddressLookup = enabled) }
     }
 
     fun setEmbedGpsExif(enabled: Boolean) {

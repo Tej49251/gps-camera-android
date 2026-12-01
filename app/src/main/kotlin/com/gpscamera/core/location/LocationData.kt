@@ -19,6 +19,23 @@ data class LocationData(
     val isMock: Boolean = false
 )
 
+@Immutable
+data class ResolvedAddress(
+    val city: String?,
+    val region: String?,
+    val country: String?,
+    val displayHeading: String,
+    val travelTitle: String
+)
+
+@Immutable
+data class ValidatedLocationSnapshot(
+    val location: LocationData?,
+    val address: ResolvedAddress?,
+    val captureTimeMillis: Long,
+    val timedOut: Boolean = false
+)
+
 enum class LocationPermissionLevel {
     None,
     CoarseOnly,
@@ -32,7 +49,9 @@ data class LocationEngineState(
     val isGpsProviderEnabled: Boolean = false,
     val signalQuality: GpsSignalQuality = GpsSignalQuality.NoPermission,
     val currentFix: LocationData? = null,
-    val isStale: Boolean = false
+    val currentAddress: ResolvedAddress? = null,
+    val isStale: Boolean = false,
+    val timedOut: Boolean = false
 ) {
     /** Returns the active fix only when it is fresh and not stale; never leaks stale coordinates. */
     val freshFix: LocationData?

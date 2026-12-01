@@ -1,89 +1,133 @@
 package com.gpscamera.core.watermark
 
 import com.gpscamera.core.common.WatermarkConfig
-import com.gpscamera.core.common.WatermarkTextSize
+import com.gpscamera.core.common.WatermarkStyle
 import com.gpscamera.core.location.LocationData
+import com.gpscamera.core.location.ResolvedAddress
+import com.gpscamera.core.location.ValidatedLocationSnapshot
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.util.TimeZone
 
 class WatermarkFormatterTest {
     private val sampleTimeMs = 1_796_021_340_000L // 30 NOV 2026 | 12:19 PM IST
+    private val ist = TimeZone.getTimeZone("Asia/Kolkata")
 
     @Test
-    fun buildLinesReturnsEmptyWhenDisabled() {
+    fun buildContentReturnsEmptyWhenDisabled() {
         val config = WatermarkConfig(enabled = false)
-        val lines = WatermarkFormatter.buildLines(
-            config = config,
-            captureTimeMillis = sampleTimeMs,
-            location = sampleFix(),
-            locationLabel = "Nashik, Maharashtra",
-            timeZone = TimeZone.getTimeZone("Asia/Kolkata")
-        )
-        assertTrue(lines.isEmpty())
+        val content = WatermarkFormatter.buildContent(config, fullSnapshot(), ist)
+        assertTrue(content.isEmpty)
     }
 
     @Test
-    fun buildLinesRespectsVisibilityFlagsAndOmitsMissingData() {
-        val config = WatermarkConfig(
+    fun allFourStylesFormatExpectedContentAndOmitMissingFields() {
+        val baseConfig = WatermarkConfig(
             enabled = true,
             showLocationLabel = true,
             showCoordinates = true,
             showDateTime = true,
             showAccuracy = true,
-            showAltitude = true
+            showAltitude = true,
+            showCompassDirection = true
         )
 
-        val fullLines = WatermarkFormatter.buildLines(
-            config = config,
-            captureTimeMillis = sampleTimeMs,
-            location = sampleFix(),
-            locationLabel = "Nashik, Maharashtra",
-            timeZone = TimeZone.getTimeZone("Asia/Kolkata")
+        val card = WatermarkFormatter.buildContent(
+            baseConfig.copy(style = WatermarkStyle.PremiumCard),
+            fullSnapshot(),
+            ist
         )
+        assertEquals("Nashik, Maharashtra", card.heading)
+        assertEquals("20.0110° N, 73.7900° E", card.subheading)
+        assertEquals(
+            listOf("30 NOV 2026 | 12:19 PM", "Accuracy ±4 m • Alt 584 m • NE 45°"),
+            card.detailLines
+        )
+
+        val minimal = WatermarkFormatter.buildContent(
+            baseConfig.copy(style = WatermarkStyle.MinimalPhotographer),
+            fullSnapshot(),
+            ist
+        )
+        assertEquals("Nashik, Maharashtra", minimal.heading)
+        assertEquals(
+            listOf("20.0110° N, 73.7900° E • 30 NOV 2026 | 12:19 PM", "Accuracy ±4 m • Alt 584 m • NE 45°"),
+            minimal.detailLines
+        )
+
+        val cameraInfo = WatermarkFormatter.buildContent(
+            baseConfig.copy(style = WatermarkStyle.CameraInfo),
+            fullSnapshot(),
+            ist
+        )
+        assertEquals("Nashik, Maharashtra", cameraInfo.heading)
         assertEquals(
             listOf(
-                "Nashik, Maharashtra",
-                "20.0110° N, 73.7900° E",
-                "30 NOV 2026 | 12:19 PM",
-                "Accuracy ±4 m",
-                "Alt 584 m"
+                "GPS  20.0110° N, 73.7900° E",
+                "TIME 30 NOV 2026 | 12:19 PM",
+                "ACC ±4 m  |  ALT 584 m  |  HDG NE 45°"
             ),
-            fullLines.map { it.text }
+            cameraInfo.detailLines
         )
 
-        val noGpsLines = WatermarkFormatter.buildLines(
-            config = config,
-            captureTimeMillis = sampleTimeMs,
-            location = null,
-            locationLabel = null,
-            timeZone = TimeZone.getTimeZone("Asia/Kolkata")
+        val travel = WatermarkFormatter.buildContent(
+            baseConfig.copy(style = WatermarkStyle.TravelStamp),
+            fullSnapshot(),
+            ist
         )
-        assertEquals(listOf("30 NOV 2026 | 12:19 PM"), noGpsLines.map { it.text })
+        assertEquals("Nashik, India", travel.heading)
+        assertEquals("30 NOV 2026", travel.subheading)
+        assertTrue(travel.detailLines.any { it.contains("20.0110° N, 73.7900° E") })
+
+        val noGpsSnapshot = ValidatedLocationSnapshot(
+            location = null,
+            address = null,
+            captureTimeMillis = sampleTimeMs
+        )
+        val noGpsContent = WatermarkFormatter.buildContent(
+            baseConfig.copy(style = WatermarkStyle.PremiumCard),
+            noGpsSnapshot,
+            ist
+        )
+        assertNull(noGpsContent.heading)
+        assertNull(noGpsContent.subheading)
+        assertEquals(listOf("30 NOV 2026 | 12:19 PM"), noGpsContent.detailLines)
     }
 
     @Test
-    fun computeMetricsScalesWithResolutionAndTextSize() {
-        val small = WatermarkFormatter.computeMetrics(1080, 1920, WatermarkTextSize.Small.scale)
-        val large = WatermarkFormatter.computeMetrics(1080, 1920, WatermarkTextSize.Large.scale)
-        val highRes = WatermarkFormatter.computeMetrics(3000, 4000, WatermarkTextSize.Medium.scale)
+    fun computeMetricsScalesAcrossOrientationAndHeadingSize() {
+        val smallPortrait = WatermarkFormatter.computeMetrics(1080, 1920, headingScale = 0.85f)
+        val largePortrait = WatermarkFormatter.computeMetrics(1080, 1920, headingScale = 1.65f)
+        val landscape4k = WatermarkFormatter.computeMetrics(4000, 3000, headingScale = 1.25f)
 
-        assertTrue(large.textSizePx > small.textSizePx)
-        assertTrue(highRes.textSizePx > large.textSizePx)
-        assertTrue(highRes.marginPx > small.marginPx)
+        assertTrue(largePortrait.headingSizePx > largePortrait.bodySizePx)
+        assertTrue(largePortrait.headingSizePx > smallPortrait.headingSizePx)
+        assertTrue(landscape4k.headingSizePx > largePortrait.headingSizePx)
+        assertTrue(landscape4k.maxBoxWidthPx <= 4000f * 0.60f)
     }
 
-    private fun sampleFix(): LocationData = LocationData(
-        latitude = 20.0110,
-        longitude = 73.7900,
-        horizontalAccuracyMeters = 4.2f,
-        altitudeMeters = 584.0,
-        verticalAccuracyMeters = 5.0f,
-        bearingDegrees = null,
-        speedMetersPerSecond = null,
-        timestampMillis = sampleTimeMs,
-        elapsedRealtimeNanos = 10_000_000_000L,
-        provider = "gps"
+    private fun fullSnapshot(): ValidatedLocationSnapshot = ValidatedLocationSnapshot(
+        location = LocationData(
+            latitude = 20.0110,
+            longitude = 73.7900,
+            horizontalAccuracyMeters = 4.2f,
+            altitudeMeters = 584.0,
+            verticalAccuracyMeters = 5.0f,
+            bearingDegrees = 45.0f,
+            speedMetersPerSecond = null,
+            timestampMillis = sampleTimeMs,
+            elapsedRealtimeNanos = 10_000_000_000L,
+            provider = "gps"
+        ),
+        address = ResolvedAddress(
+            city = "Nashik",
+            region = "Maharashtra",
+            country = "India",
+            displayHeading = "Nashik, Maharashtra",
+            travelTitle = "Nashik, India"
+        ),
+        captureTimeMillis = sampleTimeMs
     )
 }

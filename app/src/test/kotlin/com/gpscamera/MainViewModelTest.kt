@@ -4,8 +4,9 @@ import com.gpscamera.core.common.AppDestination
 import com.gpscamera.core.common.CameraLens
 import com.gpscamera.core.common.FlashMode
 import com.gpscamera.core.common.PhotoQuality
+import com.gpscamera.core.common.WatermarkFontFamily
 import com.gpscamera.core.common.WatermarkPosition
-import com.gpscamera.core.common.WatermarkTextSize
+import com.gpscamera.core.common.WatermarkStyle
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -54,14 +55,35 @@ class MainViewModelTest {
         viewModel.setWatermarkEnabled(false)
         assertFalse(viewModel.uiState.value.settings.watermark.enabled)
 
-        viewModel.selectWatermarkPosition(WatermarkPosition.BottomRight)
-        assertEquals(WatermarkPosition.BottomRight, viewModel.uiState.value.settings.watermark.position)
+        viewModel.selectWatermarkStyle(WatermarkStyle.TravelStamp)
+        assertEquals(WatermarkStyle.TravelStamp, viewModel.uiState.value.settings.watermark.style)
 
-        viewModel.selectWatermarkTextSize(WatermarkTextSize.Large)
-        assertEquals(WatermarkTextSize.Large, viewModel.uiState.value.settings.watermark.textSize)
+        viewModel.selectWatermarkFont(WatermarkFontFamily.PlusJakartaSans)
+        assertEquals(
+            WatermarkFontFamily.PlusJakartaSans,
+            viewModel.uiState.value.settings.watermark.fontFamily
+        )
+
+        viewModel.selectWatermarkPosition(WatermarkPosition.TopLeft)
+        assertEquals(WatermarkPosition.TopLeft, viewModel.uiState.value.settings.watermark.position)
+
+        viewModel.setWatermarkHeadingScale(1.60f)
+        assertEquals(1.60f, viewModel.uiState.value.settings.watermark.headingScale, 0.001f)
+
+        viewModel.setWatermarkBackgroundOpacity(0.30f)
+        assertEquals(0.30f, viewModel.uiState.value.settings.watermark.backgroundOpacity, 0.001f)
+
+        viewModel.setWatermarkTextShadowEnabled(false)
+        assertFalse(viewModel.uiState.value.settings.watermark.textShadowEnabled)
 
         viewModel.setWatermarkAltitudeVisible(true)
         assertTrue(viewModel.uiState.value.settings.watermark.showAltitude)
+
+        viewModel.setWatermarkCompassVisible(true)
+        assertTrue(viewModel.uiState.value.settings.watermark.showCompassDirection)
+
+        viewModel.setEnableAddressLookup(false)
+        assertFalse(viewModel.uiState.value.settings.enableAddressLookup)
 
         viewModel.setEmbedGpsExif(false)
         assertFalse(viewModel.uiState.value.settings.embedGpsExif)
@@ -71,6 +93,12 @@ class MainViewModelTest {
 
         viewModel.resetSettingsToDefaults()
         assertEquals(PhotoQuality.High, viewModel.uiState.value.settings.photoQuality)
+        assertEquals(WatermarkStyle.PremiumCard, viewModel.uiState.value.settings.watermark.style)
+        assertEquals(
+            WatermarkFontFamily.DefaultEditorial,
+            viewModel.uiState.value.settings.watermark.fontFamily
+        )
+        assertTrue(viewModel.uiState.value.settings.enableAddressLookup)
         assertTrue(viewModel.uiState.value.settings.embedGpsExif)
         assertTrue(viewModel.uiState.value.settings.stripGpsMetadataOnShare)
     }

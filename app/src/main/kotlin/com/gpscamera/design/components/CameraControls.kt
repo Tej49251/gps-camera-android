@@ -89,7 +89,8 @@ fun GpsStatusPill(
             GpsSignalQuality.Excellent -> GpsCameraColors.GpsExcellent
             GpsSignalQuality.Good -> GpsCameraColors.GpsGood
             GpsSignalQuality.Fair,
-            GpsSignalQuality.Stale -> GpsCameraColors.GpsFair
+            GpsSignalQuality.Stale,
+            GpsSignalQuality.Timeout -> GpsCameraColors.GpsFair
             GpsSignalQuality.Weak -> GpsCameraColors.GpsWeak
             GpsSignalQuality.Acquiring,
             GpsSignalQuality.Disabled,
@@ -102,7 +103,7 @@ fun GpsStatusPill(
     val isAvailable = quality != GpsSignalQuality.Disabled && quality != GpsSignalQuality.NoPermission
     val statusText = remember(quality, accuracyMeters, isApproximateOnly) {
         val prefix = if (isApproximateOnly) "Approx " else ""
-        if (accuracyMeters != null && quality != GpsSignalQuality.Stale) {
+        if (accuracyMeters != null && quality != GpsSignalQuality.Stale && quality != GpsSignalQuality.Timeout) {
             "${prefix}±${accuracyMeters} m • ${quality.label}"
         } else if (isApproximateOnly && quality == GpsSignalQuality.Acquiring) {
             "Approx • ${quality.label}"

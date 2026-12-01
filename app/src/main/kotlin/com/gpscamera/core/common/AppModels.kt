@@ -32,15 +32,29 @@ enum class PhotoQuality(val label: String, val summary: String) {
     StorageSaver("Storage Saver", "Compact JPEG footprint")
 }
 
-enum class WatermarkPosition(val label: String) {
-    BottomLeft("Bottom Left"),
-    BottomRight("Bottom Right")
+enum class WatermarkStyle(val label: String, val summary: String) {
+    PremiumCard("Premium GPS Card", "Translucent card with bold location heading"),
+    MinimalPhotographer("Minimal Photographer", "Clean typography with thin accent line"),
+    CameraInfo("Camera Information", "Structured technical GPS telemetry layout"),
+    TravelStamp("Travel Stamp", "Large city & country editorial stamp")
 }
 
-enum class WatermarkTextSize(val label: String, val scale: Float) {
-    Small("Small", 0.9f),
-    Medium("Medium", 1.0f),
-    Large("Large", 1.15f)
+enum class WatermarkFontFamily(val label: String) {
+    DefaultEditorial("Manrope + Inter"),
+    Manrope("Manrope"),
+    Inter("Inter"),
+    Roboto("Roboto (System)"),
+    PlusJakartaSans("Plus Jakarta Sans")
+}
+
+enum class WatermarkPosition(val label: String) {
+    TopLeft("Top Left"),
+    TopRight("Top Right"),
+    BottomLeft("Bottom Left"),
+    BottomRight("Bottom Right");
+
+    val isTop: Boolean get() = this == TopLeft || this == TopRight
+    val isRight: Boolean get() = this == TopRight || this == BottomRight
 }
 
 enum class GpsSignalQuality(val label: String) {
@@ -50,6 +64,7 @@ enum class GpsSignalQuality(val label: String) {
     Weak("Weak"),
     Acquiring("Searching"),
     Stale("Stale"),
+    Timeout("GPS Timeout"),
     Disabled("GPS Off"),
     NoPermission("No Permission")
 }
@@ -57,11 +72,16 @@ enum class GpsSignalQuality(val label: String) {
 @Immutable
 data class WatermarkConfig(
     val enabled: Boolean = true,
+    val style: WatermarkStyle = WatermarkStyle.PremiumCard,
+    val fontFamily: WatermarkFontFamily = WatermarkFontFamily.DefaultEditorial,
+    val headingScale: Float = 1.25f,
+    val position: WatermarkPosition = WatermarkPosition.BottomLeft,
+    val backgroundOpacity: Float = 0.58f,
+    val textShadowEnabled: Boolean = true,
     val showLocationLabel: Boolean = true,
     val showCoordinates: Boolean = true,
     val showDateTime: Boolean = true,
     val showAccuracy: Boolean = true,
     val showAltitude: Boolean = false,
-    val position: WatermarkPosition = WatermarkPosition.BottomLeft,
-    val textSize: WatermarkTextSize = WatermarkTextSize.Medium
+    val showCompassDirection: Boolean = false
 )

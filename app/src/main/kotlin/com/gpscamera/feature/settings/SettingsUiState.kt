@@ -11,6 +11,7 @@ data class SettingsUiState(
     val saveOriginalWithoutWatermark: Boolean = true,
     val allowCaptureWithoutGps: Boolean = true,
     val preferHighAccuracyGps: Boolean = true,
+    val enableAddressLookup: Boolean = true,
     val embedGpsExif: Boolean = true,
     val stripGpsMetadataOnShare: Boolean = true,
     val appVersion: String = "1.0.0"

@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
@@ -38,17 +39,25 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import com.gpscamera.R
 import com.gpscamera.core.common.PhotoQuality
+import com.gpscamera.core.common.WatermarkFontFamily
 import com.gpscamera.core.common.WatermarkPosition
-import com.gpscamera.core.common.WatermarkTextSize
+import com.gpscamera.core.common.WatermarkStyle
+import com.gpscamera.core.location.LocationData
+import com.gpscamera.core.location.ResolvedAddress
+import com.gpscamera.core.location.ValidatedLocationSnapshot
+import com.gpscamera.core.watermark.WatermarkFormatter
 import com.gpscamera.design.components.PrivacyNoticeBanner
 import com.gpscamera.design.components.SettingsChoiceRow
 import com.gpscamera.design.components.SettingsInfoRow
 import com.gpscamera.design.components.SettingsSectionHeader
+import com.gpscamera.design.components.SettingsSliderRow
 import com.gpscamera.design.components.SettingsSwitchRow
 import com.gpscamera.design.components.WatermarkPreviewOverlay
 import com.gpscamera.design.theme.GpsCameraColors
 import com.gpscamera.design.theme.GpsCameraDimens
 import com.gpscamera.design.theme.GpsCameraTheme
+import java.util.Locale
+import kotlin.math.roundToInt
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -60,15 +69,21 @@ fun SettingsScreen(
     onSelectPhotoQuality: (PhotoQuality) -> Unit,
     onToggleSaveOriginal: (Boolean) -> Unit,
     onToggleWatermarkEnabled: (Boolean) -> Unit,
+    onSelectWatermarkStyle: (WatermarkStyle) -> Unit,
+    onSelectWatermarkFont: (WatermarkFontFamily) -> Unit,
+    onChangeHeadingScale: (Float) -> Unit,
+    onSelectWatermarkPosition: (WatermarkPosition) -> Unit,
+    onChangeBackgroundOpacity: (Float) -> Unit,
+    onToggleTextShadow: (Boolean) -> Unit,
     onToggleWatermarkLocation: (Boolean) -> Unit,
     onToggleWatermarkCoordinates: (Boolean) -> Unit,
     onToggleWatermarkDateTime: (Boolean) -> Unit,
     onToggleWatermarkAccuracy: (Boolean) -> Unit,
     onToggleWatermarkAltitude: (Boolean) -> Unit,
-    onSelectWatermarkPosition: (WatermarkPosition) -> Unit,
-    onSelectWatermarkTextSize: (WatermarkTextSize) -> Unit,
+    onToggleWatermarkCompass: (Boolean) -> Unit,
     onToggleAllowCaptureWithoutGps: (Boolean) -> Unit,
     onToggleHighAccuracyGps: (Boolean) -> Unit,
+    onToggleAddressLookup: (Boolean) -> Unit,
     onToggleEmbedGpsExif: (Boolean) -> Unit,
     onToggleStripMetadataOnShare: (Boolean) -> Unit,
     onClearTemporaryCache: () -> Unit,
@@ -145,14 +160,62 @@ fun SettingsScreen(
             item(key = "section_watermark") {
                 SettingsSectionHeader(title = "Watermark")
                 SettingsSwitchRow(
-                    title = "Enable minimal watermark",
-                    subtitle = "Renders compact GPS and timestamp details on captured photos",
+                    title = "Enable watermark",
+                    subtitle = "Renders location and capture details onto saved photos (EXIF GPS remains independent)",
                     checked = uiState.watermark.enabled,
                     onCheckedChange = onToggleWatermarkEnabled
                 )
                 if (uiState.watermark.enabled) {
                     WatermarkStylePreviewCard(uiState = uiState)
                 }
+                SettingsChoiceRow(
+                    title = "Watermark style",
+                    subtitle = uiState.watermark.style.summary,
+                    options = WatermarkStyle.entries,
+                    selected = uiState.watermark.style,
+                    optionLabel = { it.label },
+                    enabled = uiState.watermark.enabled,
+                    onSelect = onSelectWatermarkStyle
+                )
+                SettingsChoiceRow(
+                    title = "Font family",
+                    options = WatermarkFontFamily.entries,
+                    selected = uiState.watermark.fontFamily,
+                    optionLabel = { it.label },
+                    enabled = uiState.watermark.enabled,
+                    onSelect = onSelectWatermarkFont
+                )
+                SettingsSliderRow(
+                    title = "Heading size",
+                    value = uiState.watermark.headingScale,
+                    valueRange = 0.85f..1.65f,
+                    valueLabel = String.format(Locale.US, "%.2fx", uiState.watermark.headingScale),
+                    enabled = uiState.watermark.enabled,
+                    onValueChange = onChangeHeadingScale
+                )
+                SettingsChoiceRow(
+                    title = "Corner position",
+                    options = WatermarkPosition.entries,
+                    selected = uiState.watermark.position,
+                    optionLabel = { it.label },
+                    enabled = uiState.watermark.enabled,
+                    onSelect = onSelectWatermarkPosition
+                )
+                SettingsSliderRow(
+                    title = "Background opacity",
+                    value = uiState.watermark.backgroundOpacity,
+                    valueRange = 0.0f..0.90f,
+                    valueLabel = "${(uiState.watermark.backgroundOpacity * 100).roundToInt()}%",
+                    enabled = uiState.watermark.enabled,
+                    onValueChange = onChangeBackgroundOpacity
+                )
+                SettingsSwitchRow(
+                    title = "Text shadow",
+                    subtitle = "Improves readability on bright scenes and minimal overlays",
+                    checked = uiState.watermark.textShadowEnabled,
+                    enabled = uiState.watermark.enabled,
+                    onCheckedChange = onToggleTextShadow
+                )
                 SettingsSwitchRow(
                     title = "Show location label",
                     checked = uiState.watermark.showLocationLabel,
@@ -183,21 +246,11 @@ fun SettingsScreen(
                     enabled = uiState.watermark.enabled,
                     onCheckedChange = onToggleWatermarkAltitude
                 )
-                SettingsChoiceRow(
-                    title = "Watermark position",
-                    options = WatermarkPosition.entries,
-                    selected = uiState.watermark.position,
-                    optionLabel = { it.label },
+                SettingsSwitchRow(
+                    title = "Show compass direction",
+                    checked = uiState.watermark.showCompassDirection,
                     enabled = uiState.watermark.enabled,
-                    onSelect = onSelectWatermarkPosition
-                )
-                SettingsChoiceRow(
-                    title = "Text size",
-                    options = WatermarkTextSize.entries,
-                    selected = uiState.watermark.textSize,
-                    optionLabel = { it.label },
-                    enabled = uiState.watermark.enabled,
-                    onSelect = onSelectWatermarkTextSize
+                    onCheckedChange = onToggleWatermarkCompass
                 )
                 SectionDivider()
             }
@@ -209,6 +262,12 @@ fun SettingsScreen(
                     subtitle = "Uses satellite GPS when available; works fully offline",
                     checked = uiState.preferHighAccuracyGps,
                     onCheckedChange = onToggleHighAccuracyGps
+                )
+                SettingsSwitchRow(
+                    title = "Optional address lookup",
+                    subtitle = "Uses Android Geocoder asynchronously when available; never blocks capture or requires internet",
+                    checked = uiState.enableAddressLookup,
+                    onCheckedChange = onToggleAddressLookup
                 )
                 SettingsSwitchRow(
                     title = "Allow capture without GPS",
@@ -230,7 +289,7 @@ fun SettingsScreen(
                 )
                 SettingsSwitchRow(
                     title = "Embed GPS EXIF in saved photos",
-                    subtitle = "Writes coordinates, altitude, and UTC GPS timestamp into JPEG headers",
+                    subtitle = "Writes coordinates, altitude, and UTC GPS timestamp into JPEG headers independently of watermark",
                     checked = uiState.embedGpsExif,
                     onCheckedChange = onToggleEmbedGpsExif
                 )
@@ -265,7 +324,7 @@ fun SettingsScreen(
                 )
                 SettingsInfoRow(
                     title = "Open-source license",
-                    subtitle = "Apache License 2.0 · Tap to view terms",
+                    subtitle = "Apache License 2.0 (App) · SIL OFL 1.1 (Manrope, Inter, Plus Jakarta Sans)",
                     onClick = { showLicenseDialog = true }
                 )
             }
@@ -276,12 +335,12 @@ fun SettingsScreen(
         AlertDialog(
             onDismissRequest = { showLicenseDialog = false },
             containerColor = GpsCameraColors.SurfaceElevated,
-            title = { Text(text = "Apache License 2.0") },
+            title = { Text(text = "Open-Source Licenses") },
             text = {
                 Text(
-                    text = "GPS Camera is licensed under the Apache License, Version 2.0. " +
-                        "You may use, modify, and distribute this software in compliance with the License.\n\n" +
-                        "Distributed on an \"AS IS\" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND.",
+                    text = "GPS Camera is licensed under the Apache License, Version 2.0.\n\n" +
+                        "Bundled variable fonts (Manrope, Inter, Plus Jakarta Sans) are licensed under the SIL Open Font License 1.1. " +
+                        "Roboto uses the Android system font.",
                     style = MaterialTheme.typography.bodySmall,
                     color = GpsCameraColors.TextSecondary
                 )
@@ -327,6 +386,34 @@ fun SettingsScreen(
 
 @Composable
 private fun WatermarkStylePreviewCard(uiState: SettingsUiState) {
+    val sampleSnapshot = remember {
+        ValidatedLocationSnapshot(
+            location = LocationData(
+                latitude = 20.0110,
+                longitude = 73.7900,
+                horizontalAccuracyMeters = 4.0f,
+                altitudeMeters = 584.0,
+                verticalAccuracyMeters = 5.0f,
+                bearingDegrees = 45.0f,
+                speedMetersPerSecond = null,
+                timestampMillis = 1_796_021_340_000L,
+                elapsedRealtimeNanos = 0L,
+                provider = "gps"
+            ),
+            address = ResolvedAddress(
+                city = "Nashik",
+                region = "Maharashtra",
+                country = "India",
+                displayHeading = "Nashik, Maharashtra",
+                travelTitle = "Nashik, India"
+            ),
+            captureTimeMillis = 1_796_021_340_000L
+        )
+    }
+    val previewContent = remember(uiState.watermark) {
+        WatermarkFormatter.buildContent(uiState.watermark, sampleSnapshot)
+    }
+
     Surface(
         modifier = Modifier
             .fillMaxWidth()
@@ -338,28 +425,26 @@ private fun WatermarkStylePreviewCard(uiState: SettingsUiState) {
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(120.dp)
+                .heightIn(min = 148.dp)
                 .padding(12.dp)
         ) {
+            val previewAlign = when (uiState.watermark.position) {
+                WatermarkPosition.TopLeft -> Alignment.TopStart
+                WatermarkPosition.TopRight -> Alignment.TopEnd
+                WatermarkPosition.BottomLeft -> Alignment.BottomStart
+                WatermarkPosition.BottomRight -> Alignment.BottomEnd
+            }
+            val labelAlign = if (uiState.watermark.position.isTop) Alignment.BottomStart else Alignment.TopStart
             Text(
-                text = "Watermark layout preview",
+                text = "Live style preview",
                 style = MaterialTheme.typography.labelSmall,
                 color = GpsCameraColors.TextMuted,
-                modifier = Modifier.align(Alignment.TopStart)
+                modifier = Modifier.align(labelAlign)
             )
-            val align = if (uiState.watermark.position == WatermarkPosition.BottomRight) {
-                Alignment.BottomEnd
-            } else {
-                Alignment.BottomStart
-            }
             WatermarkPreviewOverlay(
                 config = uiState.watermark,
-                locationLabel = "Sample City, Region",
-                coordinatesText = "20.0110° N, 73.7900° E",
-                dateTimeText = "30 NOV 2026 | 12:19 PM",
-                accuracyText = "Accuracy ±4 m",
-                altitudeText = "Alt 584 m",
-                modifier = Modifier.align(align)
+                content = previewContent,
+                modifier = Modifier.align(previewAlign)
             )
         }
     }
@@ -383,15 +468,21 @@ private fun SettingsScreenPreview() {
             onSelectPhotoQuality = {},
             onToggleSaveOriginal = {},
             onToggleWatermarkEnabled = {},
+            onSelectWatermarkStyle = {},
+            onSelectWatermarkFont = {},
+            onChangeHeadingScale = {},
+            onSelectWatermarkPosition = {},
+            onChangeBackgroundOpacity = {},
+            onToggleTextShadow = {},
             onToggleWatermarkLocation = {},
             onToggleWatermarkCoordinates = {},
             onToggleWatermarkDateTime = {},
             onToggleWatermarkAccuracy = {},
             onToggleWatermarkAltitude = {},
-            onSelectWatermarkPosition = {},
-            onSelectWatermarkTextSize = {},
+            onToggleWatermarkCompass = {},
             onToggleAllowCaptureWithoutGps = {},
             onToggleHighAccuracyGps = {},
+            onToggleAddressLookup = {},
             onToggleEmbedGpsExif = {},
             onToggleStripMetadataOnShare = {},
             onClearTemporaryCache = {},

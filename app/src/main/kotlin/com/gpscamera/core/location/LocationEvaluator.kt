@@ -7,7 +7,10 @@ import kotlin.math.roundToInt
 
 object LocationEvaluator {
     const val DEFAULT_MAX_FIX_AGE_MS: Long = 60_000L
+    const val MAX_FINE_CAPTURE_ACCURACY_METERS: Float = 250f
     private const val SIGNIFICANT_TIME_DELTA_NS: Long = 20_000_000_000L // 20s
+
+    private val compassPoints = arrayOf("N", "NE", "E", "SE", "S", "SW", "W", "NW")
 
     fun classifyAccuracy(accuracyMeters: Float?): GpsSignalQuality {
         if (accuracyMeters == null || accuracyMeters < 0f) return GpsSignalQuality.Acquiring
@@ -34,6 +37,12 @@ object LocationEvaluator {
         nowElapsedRealtimeNanos: Long,
         maxAgeMs: Long = DEFAULT_MAX_FIX_AGE_MS
     ): Boolean = remainingFreshMillis(fixElapsedRealtimeNanos, nowElapsedRealtimeNanos, maxAgeMs) > 0L
+
+    fun isAccurateEnoughForCapture(location: LocationData): Boolean {
+        if (location.isApproximateOnly) return true
+        val acc = location.horizontalAccuracyMeters ?: return true
+        return acc in 0f..MAX_FINE_CAPTURE_ACCURACY_METERS
+    }
 
     /**
      * Chooses whether [candidate] should replace [current] based on freshness, accuracy,
@@ -96,4 +105,10 @@ object LocationEvaluator {
 
     fun formatAltitude(altitudeMeters: Double): String =
         "Alt ${altitudeMeters.roundToInt()} m"
+
+    fun formatCompassDirection(bearingDegrees: Float): String {
+        val normalized = ((bearingDegrees % 360f) + 360f) % 360f
+        val index = ((normalized + 22.5f) / 45f).toInt() % compassPoints.size
+        return "${compassPoints[index]} ${normalized.roundToInt()}°"
+    }
 }
